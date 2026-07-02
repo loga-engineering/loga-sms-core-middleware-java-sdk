@@ -32,7 +32,8 @@
 
     <scm>
         <connection>scm:git:git://github.com/loga-engineering/loga-sms-core-middleware-java-sdk.git</connection>
-        <developerConnection>scm:git:ssh://git@github.com/loga-engineering/loga-sms-core-middleware-java-sdk.git</developerConnection>
+        <developerConnection>scm:git:ssh://git@github.com/loga-engineering/loga-sms-core-middleware-java-sdk.git
+        </developerConnection>
         <url>https://github.com/loga-engineering/loga-sms-core-middleware-java-sdk</url>
     </scm>
 
@@ -165,6 +166,28 @@
                     </execution>
                 </executions>
             </plugin>
+
         </plugins>
     </build>
+
+    <profiles>
+        <profile>
+            <id>central</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.sonatype.central</groupId>
+                        <artifactId>central-publishing-maven-plugin</artifactId>
+                        <version>0.9.0</version>
+                        <extensions>true</extensions>
+                        <configuration>
+                            <publishingServerId>central</publishingServerId>
+                            <autoPublish>true</autoPublish>
+                            <waitUntil>published</waitUntil>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 </project>
