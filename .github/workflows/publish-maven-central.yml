@@ -36,10 +36,11 @@ jobs:
 
       - name: Deploy to Maven Central
         run: |
-          mvn -B clean deploy -Pcentral \
+          mvn -B clean deploy \
             -Drevision=${{ inputs.version }} \
             -Dproject.groupId.value=com.loga-apps \
-            -Dgpg.passphrase="${{ secrets.GPG_PASSPHRASE }}"
+            -Dgpg.passphrase="${{ secrets.GPG_PASSPHRASE }}" \
+            -DaltDeploymentRepository=central::https://ossrh-staging-api.central.sonatype.com/service/local/staging/deploy/maven2/
         env:
           MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
           MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
