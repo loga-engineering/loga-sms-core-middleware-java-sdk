@@ -18,7 +18,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up JDK 8
+      - name: Set up JDK 8 & GPG Configuration
         uses: actions/setup-java@v4
         with:
           java-version: '8'
@@ -28,14 +28,19 @@ jobs:
           server-username: MAVEN_CENTRAL_USERNAME
           server-password: MAVEN_CENTRAL_PASSWORD
           gpg-private-key: ${{ secrets.GPG_PRIVATE_KEY }}
-          gpg-passphrase: GPG_PASSPHRASE
+          gpg-passphrase: MAVEN_CENTRAL_PASSPHRASE
+        env:
+          MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+          MAVEN_CENTRAL_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
 
       - name: Deploy to Maven Central
         run: |
           mvn -B clean deploy \
             -Drevision=${{ inputs.version }} \
-            -DaltDeploymentRepository=central::default::https://central.sonatype.com/repository/maven-central/ \
-            -Pgpg-sign
+            -Dproject.groupId.value=com.loga-apps \
+            -Dgpg.passphrase="${{ secrets.GPG_PASSPHRASE }}" \
+            -DaltDeploymentRepository=central::default::https://central.sonatype.com/repository/maven-central/
         env:
           MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
           MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
