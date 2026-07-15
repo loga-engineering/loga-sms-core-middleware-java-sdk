@@ -36,7 +36,8 @@ jobs:
 
       - name: Deploy to Maven Central
         run: |
-          mvn -B clean deploy -Pcentral \
+          mvn -B clean deploy \
+            -Pcentral \
             -Drevision=${{ inputs.version }} \
             -Dproject.groupId.value=com.loga-apps \
             -Dgpg.passphrase="${{ secrets.GPG_PASSPHRASE }}"
