@@ -40,7 +40,7 @@
 
 ```xml
 <dependency>
-  <groupId>com.loga</groupId>
+  <groupId>com.loga-apps</groupId>
   <artifactId>loga-sms-core-middleware-java-sdk</artifactId>
   <version>1.0.0</version>
 </dependency>
@@ -49,7 +49,7 @@
 ### Gradle
 
 ```groovy
-implementation 'com.loga:loga-sms-core-middleware-java-sdk:1.0.0'
+implementation 'com.loga-apps:loga-sms-core-middleware-java-sdk:1.0.0'
 ```
 
 ## Quick Start
