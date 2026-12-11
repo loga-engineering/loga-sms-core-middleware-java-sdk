@@ -8,7 +8,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.Collections;
+import java.util.Map;
 
 /**
  * Thread-safe OAuth2 token manager with automatic refresh.
@@ -29,6 +32,7 @@ public final class TokenManager {
      * racing against clock skew or network latency.
      */
     private static final long SAFETY_MARGIN_MS = 60_000L;
+    private static final String LEGACY_TOKEN_PATH = "/oauth/v1/token";
 
     private final String tokenUrl;
     private final String clientId;
@@ -63,14 +67,14 @@ public final class TokenManager {
      */
     public String getAccessToken() {
         CachedToken current = this.cachedToken;
-        if (current != null && current.isExpiredOrExpiring()) {
+        if (current != null && current.isStillValid()) {
             return current.accessToken;
         }
 
         synchronized (refreshLock) {
             // Double-check: another thread may have refreshed while we waited
             current = this.cachedToken;
-            if (current != null && current.isExpiredOrExpiring()) {
+            if (current != null && current.isStillValid()) {
                 return current.accessToken;
             }
 
@@ -90,11 +94,9 @@ public final class TokenManager {
 
     private CachedToken fetchNewToken() {
         try {
-            String formBody = "clientId=" + urlEncode(clientId)
-                    + "&clientSecret=" + urlEncode(clientSecret)
-                    + "&grant_type=" + urlEncode(grantType);
-
-            LogaHttpClient.HttpResponse response = httpClient.postForm(tokenUrl, formBody, Collections.<String, String>emptyMap());
+            LogaHttpClient.HttpResponse response = usesLegacyEndpoint()
+                    ? httpClient.postForm(tokenUrl, legacyForm(), Collections.<String, String>emptyMap())
+                    : httpClient.postForm(tokenUrl, "grant_type=" + urlEncode(grantType), basicAuthorization());
 
             if (!response.isSuccessful()) {
                 throw new LogaSmsException(
@@ -123,6 +125,22 @@ public final class TokenManager {
         }
     }
 
+    private boolean usesLegacyEndpoint() {
+        return tokenUrl.trim().endsWith(LEGACY_TOKEN_PATH);
+    }
+
+    private String legacyForm() {
+        return "clientId=" + urlEncode(clientId)
+                + "&clientSecret=" + urlEncode(clientSecret)
+                + "&grant_type=" + urlEncode(grantType);
+    }
+
+    private Map<String, String> basicAuthorization() {
+        String credentials = urlEncode(clientId) + ":" + urlEncode(clientSecret);
+        return Collections.singletonMap("Authorization",
+                "Basic " + Base64.getEncoder().encodeToString(credentials.getBytes(StandardCharsets.UTF_8)));
+    }
+
     private static String urlEncode(String value) {
         try {
             return URLEncoder.encode(value, "UTF-8");
@@ -145,7 +163,7 @@ public final class TokenManager {
             this.obtainedAtMs = obtainedAtMs;
         }
 
-        boolean isExpiredOrExpiring() {
+        boolean isStillValid() {
             long expiresAtMs = obtainedAtMs + (expiresInSeconds * 1000L);
             return System.currentTimeMillis() < (expiresAtMs - SAFETY_MARGIN_MS);
         }

@@ -30,7 +30,7 @@
       "name": "loga.api.sms-messaging.meteor.oauth2.token-url",
       "type": "java.lang.String",
       "sourceType": "com.loga.sms.sdk.config.LogaSmsProperties",
-      "defaultValue": "https://api.sms.loga-apps.com/oauth/v1/token",
+      "defaultValue": "https://api.sms.loga-apps.com/oauth/v2/token",
       "description": "OAuth2 token endpoint URL."
     },
     {
@@ -58,6 +58,34 @@
       "type": "java.lang.String",
       "sourceType": "com.loga.sms.sdk.config.LogaSmsProperties",
       "description": "Default sender name for outbound SMS."
+    },
+    {
+      "name": "loga.api.sms-messaging.meteor.restclient.connect-timeout-ms",
+      "type": "java.lang.Integer",
+      "sourceType": "com.loga.sms.sdk.config.LogaSmsProperties",
+      "defaultValue": 10000,
+      "description": "Connection timeout in milliseconds."
+    },
+    {
+      "name": "loga.api.sms-messaging.meteor.restclient.read-timeout-ms",
+      "type": "java.lang.Integer",
+      "sourceType": "com.loga.sms.sdk.config.LogaSmsProperties",
+      "defaultValue": 30000,
+      "description": "Read timeout in milliseconds."
+    },
+    {
+      "name": "loga.api.sms-messaging.meteor.restclient.max-retries",
+      "type": "java.lang.Integer",
+      "sourceType": "com.loga.sms.sdk.config.LogaSmsProperties",
+      "defaultValue": 2,
+      "description": "Retries on transient errors (connection refused or timed out, HTTP 502/503/504). 0 disables retries."
+    },
+    {
+      "name": "loga.api.sms-messaging.meteor.restclient.retry-backoff-ms",
+      "type": "java.lang.Integer",
+      "sourceType": "com.loga.sms.sdk.config.LogaSmsProperties",
+      "defaultValue": 500,
+      "description": "Initial delay between retries in milliseconds; it doubles at each retry, with jitter, up to 5 s."
     }
   ],
   "hints": [

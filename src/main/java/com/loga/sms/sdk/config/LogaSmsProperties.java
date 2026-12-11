@@ -17,8 +17,12 @@ import java.util.Properties;
 public class LogaSmsProperties {
 
     public static final String PREFIX = "loga.api.sms-messaging.meteor";
+    public static final int DEFAULT_CONNECT_TIMEOUT_MS = 10_000;
+    public static final int DEFAULT_READ_TIMEOUT_MS = 30_000;
+    public static final int DEFAULT_MAX_RETRIES = 2;
+    public static final int DEFAULT_RETRY_BACKOFF_MS = 500;
 
-    private String tokenUrl = "https://api.sms.loga-apps.com/oauth/v1/token"; // Default TokenURL
+    private String tokenUrl = "https://api.sms.loga-apps.com/oauth/v2/token";
     private String grantType = "client_credentials";
     private String clientId;
     private String clientSecret;
@@ -26,6 +30,13 @@ public class LogaSmsProperties {
     private String apiBaseUrl = "https://api.sms.loga-apps.com"; // Default URL as placeholder
     private String callbackUrl;
     private String defaultSenderName;
+    private int connectTimeoutMs = DEFAULT_CONNECT_TIMEOUT_MS;
+    private int readTimeoutMs = DEFAULT_READ_TIMEOUT_MS;
+    private int maxRetries = DEFAULT_MAX_RETRIES;
+    private int retryBackoffMs = DEFAULT_RETRY_BACKOFF_MS;
+
+    private final OAuth2 oauth2 = new OAuth2();
+    private final RestClient restclient = new RestClient();
 
     public LogaSmsProperties() {
     }
@@ -57,8 +68,24 @@ public class LogaSmsProperties {
         props.apiBaseUrl = getProperty(systemProps, PREFIX + ".restclient.api-base-url", props.apiBaseUrl);
         props.callbackUrl = getProperty(systemProps, PREFIX + ".restclient.callback-url", props.callbackUrl);
         props.defaultSenderName = getProperty(systemProps, PREFIX + ".default-sender-name", props.defaultSenderName);
+        props.connectTimeoutMs = getIntProperty(systemProps, PREFIX + ".restclient.connect-timeout-ms", props.connectTimeoutMs);
+        props.readTimeoutMs = getIntProperty(systemProps, PREFIX + ".restclient.read-timeout-ms", props.readTimeoutMs);
+        props.maxRetries = getIntProperty(systemProps, PREFIX + ".restclient.max-retries", props.maxRetries);
+        props.retryBackoffMs = getIntProperty(systemProps, PREFIX + ".restclient.retry-backoff-ms", props.retryBackoffMs);
 
         return props;
+    }
+
+    private static int getIntProperty(Properties props, String key, int defaultValue) {
+        String value = getProperty(props, key, null);
+        if (value == null || value.trim().isEmpty()) {
+            return defaultValue;
+        }
+        try {
+            return Integer.parseInt(value.trim());
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException(key + " must be a number, got: " + value);
+        }
     }
 
     private static String getProperty(Properties props, String key, String defaultValue) {
@@ -141,6 +168,140 @@ public class LogaSmsProperties {
         this.defaultSenderName = defaultSenderName;
     }
 
+    public int getConnectTimeoutMs() {
+        return connectTimeoutMs;
+    }
+
+    public void setConnectTimeoutMs(int connectTimeoutMs) {
+        this.connectTimeoutMs = connectTimeoutMs;
+    }
+
+    public int getReadTimeoutMs() {
+        return readTimeoutMs;
+    }
+
+    public void setReadTimeoutMs(int readTimeoutMs) {
+        this.readTimeoutMs = readTimeoutMs;
+    }
+
+    public int getMaxRetries() {
+        return maxRetries;
+    }
+
+    public void setMaxRetries(int maxRetries) {
+        this.maxRetries = maxRetries;
+    }
+
+    public int getRetryBackoffMs() {
+        return retryBackoffMs;
+    }
+
+    public void setRetryBackoffMs(int retryBackoffMs) {
+        this.retryBackoffMs = retryBackoffMs;
+    }
+
+    public OAuth2 getOauth2() {
+        return oauth2;
+    }
+
+    public RestClient getRestclient() {
+        return restclient;
+    }
+
+    public final class OAuth2 {
+
+        public String getTokenUrl() {
+            return tokenUrl;
+        }
+
+        public void setTokenUrl(String value) {
+            tokenUrl = value;
+        }
+
+        public String getGrantType() {
+            return grantType;
+        }
+
+        public void setGrantType(String value) {
+            grantType = value;
+        }
+
+        public String getClientId() {
+            return clientId;
+        }
+
+        public void setClientId(String value) {
+            clientId = value;
+        }
+
+        public String getClientSecret() {
+            return clientSecret;
+        }
+
+        public void setClientSecret(String value) {
+            clientSecret = value;
+        }
+
+        public String getApiKey() {
+            return apiKey;
+        }
+
+        public void setApiKey(String value) {
+            apiKey = value;
+        }
+    }
+
+    public final class RestClient {
+
+        public String getApiBaseUrl() {
+            return apiBaseUrl;
+        }
+
+        public void setApiBaseUrl(String value) {
+            apiBaseUrl = value;
+        }
+
+        public String getCallbackUrl() {
+            return callbackUrl;
+        }
+
+        public void setCallbackUrl(String value) {
+            callbackUrl = value;
+        }
+
+        public int getConnectTimeoutMs() {
+            return connectTimeoutMs;
+        }
+
+        public void setConnectTimeoutMs(int value) {
+            connectTimeoutMs = value;
+        }
+
+        public int getReadTimeoutMs() {
+            return readTimeoutMs;
+        }
+
+        public void setReadTimeoutMs(int value) {
+            readTimeoutMs = value;
+        }
+
+        public int getMaxRetries() {
+            return maxRetries;
+        }
+
+        public void setMaxRetries(int value) {
+            maxRetries = value;
+        }
+
+        public int getRetryBackoffMs() {
+            return retryBackoffMs;
+        }
+
+        public void setRetryBackoffMs(int value) {
+            retryBackoffMs = value;
+        }
+    }
+
     public void validate() {
         if (clientId == null || clientId.trim().isEmpty()) {
             throw new IllegalArgumentException("clientId cannot be null or empty");
@@ -153,6 +314,12 @@ public class LogaSmsProperties {
         }
         if (apiBaseUrl == null || apiBaseUrl.trim().isEmpty()) {
             throw new IllegalArgumentException("apiBaseUrl cannot be null or empty");
+        }
+        if (connectTimeoutMs <= 0) {
+            throw new IllegalArgumentException("connectTimeoutMs must be greater than 0");
+        }
+        if (readTimeoutMs <= 0) {
+            throw new IllegalArgumentException("readTimeoutMs must be greater than 0");
         }
     }
 }

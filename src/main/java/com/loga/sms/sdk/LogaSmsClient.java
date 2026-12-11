@@ -2,7 +2,9 @@ package com.loga.sms.sdk;
 
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.loga.sms.sdk.config.LogaSmsProperties;
+import com.loga.sms.sdk.exception.LogaSmsApiException;
 import com.loga.sms.sdk.exception.LogaSmsException;
 import com.loga.sms.sdk.http.LogaHttpClient;
 import com.loga.sms.sdk.http.TokenManager;
@@ -10,12 +12,25 @@ import com.loga.sms.sdk.model.SMSSendRequest;
 import com.loga.sms.sdk.model.SMSSendResponse;
 import com.loga.sms.sdk.model.SmsPriority;
 import com.loga.sms.sdk.model.SmsStatusResponse;
+import com.loga.sms.sdk.model.v2.Account;
+import com.loga.sms.sdk.model.v2.ApiProblem;
+import com.loga.sms.sdk.model.v2.BatchMessage;
+import com.loga.sms.sdk.model.v2.BatchSendResponse;
+import com.loga.sms.sdk.model.v2.Message;
+import com.loga.sms.sdk.model.v2.MessagePage;
+import com.loga.sms.sdk.model.v2.MessageSearch;
+import com.loga.sms.sdk.model.v2.SendMessageRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.io.UnsupportedEncodingException;
+import java.net.URLEncoder;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Function;
 
 /**
  * Official Java SDK client for the Loga SMS Core Middleware API.
@@ -50,6 +65,9 @@ public final class LogaSmsClient {
     private static final Logger log = LoggerFactory.getLogger(LogaSmsClient.class);
     private static final String SMS_SEND_PATH = "/api/smsmessaging/v1/outbound/send";
     private static final String SMS_STATUS_PATH = "/api/smsmessaging/v1/status";
+    private static final String SMS_V2_PATH = "/api/smsmessaging/v2";
+    private static final String IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
+    private static final String IDEMPOTENCY_REPLAYED_HEADER = "Idempotency-Replayed";
 
     private final LogaSmsProperties properties;
     private final LogaHttpClient httpClient;
@@ -65,7 +83,7 @@ public final class LogaSmsClient {
         String tokenUrl = properties.getTokenUrl();
         if (tokenUrl == null || tokenUrl.trim().isEmpty()) {
             // Derive token URL from apiBaseUrl if not explicitly set
-            tokenUrl = properties.getApiBaseUrl() + "/oauth/v1/token";
+            tokenUrl = properties.getApiBaseUrl() + "/oauth/v2/token";
         }
 
         this.tokenManager = new TokenManager(
@@ -91,7 +109,7 @@ public final class LogaSmsClient {
     public static LogaSmsClient create() {
         LogaSmsProperties props = LogaSmsProperties.loadFromClasspath();
         props.validate();
-        return new LogaSmsClient(props, new LogaHttpClient());
+        return new LogaSmsClient(props, LogaHttpClient.fromProperties(props));
     }
 
     /**
@@ -105,7 +123,7 @@ public final class LogaSmsClient {
      */
     public static LogaSmsClient create(LogaSmsProperties properties) {
         properties.validate();
-        return new LogaSmsClient(properties, new LogaHttpClient());
+        return new LogaSmsClient(properties, LogaHttpClient.fromProperties(properties));
     }
 
     /**
@@ -222,28 +240,15 @@ public final class LogaSmsClient {
             String jsonBody = objectMapper.writeValueAsString(request);
             String url = properties.getApiBaseUrl() + SMS_SEND_PATH;
 
-            Map<String, String> headers = buildAuthHeaders();
-            headers.put("Idempotency-Key", idempotencyKey);
+            final String key = idempotencyKey;
 
-            log.debug("Sending SMS to {} via {} with Idempotency-Key: {}", receiverAddress, url, idempotencyKey);
+            log.debug("Sending SMS via {} with Idempotency-Key: {}", url, key);
 
-            LogaHttpClient.HttpResponse httpResponse = httpClient.postJson(url, jsonBody, headers);
+            LogaHttpClient.HttpResponse httpResponse = authorized(headers ->
+                    httpClient.postJson(url, jsonBody, withHeader(headers, IDEMPOTENCY_KEY_HEADER, key)));
 
-            if (httpResponse.getStatusCode() == 401) {
-                // Token may have been invalidated server-side; retry once
-                log.info("Received 401, refreshing token and retrying...");
-                tokenManager.invalidate();
-                headers = buildAuthHeaders();
-                headers.put("Idempotency-Key", idempotencyKey);
-                httpResponse = httpClient.postJson(url, jsonBody, headers);
-            }
-
-            if (!httpResponse.isSuccessful() && httpResponse.getStatusCode() != 202) {
-                throw new LogaSmsException(
-                        "SMS send failed with HTTP " + httpResponse.getStatusCode() + ": " + httpResponse.getBody(),
-                        httpResponse.getStatusCode(),
-                        httpResponse.getBody()
-                );
+            if (!httpResponse.isSuccessful()) {
+                throw failure("SMS send failed", httpResponse);
             }
 
             return objectMapper.readValue(httpResponse.getBody(), SMSSendResponse.class);
@@ -331,29 +336,15 @@ public final class LogaSmsClient {
         }
 
         try {
-            StringBuilder query = new StringBuilder("?");
-            if (externalRefNo != null && !externalRefNo.trim().isEmpty()) {
-                query.append("externalRefNo=").append(externalRefNo);
-            } else {
-                query.append("idempotencyKey=").append(idempotencyKey);
-            }
-            String url = properties.getApiBaseUrl() + SMS_STATUS_PATH + query.toString();
-            Map<String, String> headers = buildAuthHeaders();
+            String query = externalRefNo != null && !externalRefNo.trim().isEmpty()
+                    ? "?externalRefNo=" + encode(externalRefNo)
+                    : "?idempotencyKey=" + encode(idempotencyKey);
+            String url = properties.getApiBaseUrl() + SMS_STATUS_PATH + query;
 
-            LogaHttpClient.HttpResponse httpResponse = httpClient.get(url, headers);
-
-            if (httpResponse.getStatusCode() == 401) {
-                tokenManager.invalidate();
-                headers = buildAuthHeaders();
-                httpResponse = httpClient.get(url, headers);
-            }
+            LogaHttpClient.HttpResponse httpResponse = authorized(headers -> httpClient.get(url, headers));
 
             if (!httpResponse.isSuccessful()) {
-                throw new LogaSmsException(
-                        "SMS status check failed with HTTP " + httpResponse.getStatusCode() + ": " + httpResponse.getBody(),
-                        httpResponse.getStatusCode(),
-                        httpResponse.getBody()
-                );
+                throw failure("SMS status check failed", httpResponse);
             }
 
             return objectMapper.readValue(httpResponse.getBody(), SmsStatusResponse.class);
@@ -366,14 +357,158 @@ public final class LogaSmsClient {
     }
 
     // ──────────────────────────────────────────────────────────────
+    // API V2
+    // ──────────────────────────────────────────────────────────────
+
+    public Message sendMessage(SendMessageRequest request) {
+        return sendMessage(request, null);
+    }
+
+    public Message sendMessage(SendMessageRequest request, String idempotencyKey) {
+        if (request == null) {
+            throw new IllegalArgumentException("request cannot be null");
+        }
+        String key = idempotencyKey == null || idempotencyKey.trim().isEmpty() ? UUID.randomUUID().toString() : idempotencyKey;
+        String body = toJson(withDefaults(request));
+        String url = properties.getApiBaseUrl() + SMS_V2_PATH + "/messages";
+        LogaHttpClient.HttpResponse response = authorized(headers ->
+                httpClient.postJson(url, body, withHeader(headers, IDEMPOTENCY_KEY_HEADER, key)));
+        Message message = readV2(response, Message.class);
+        message.setReplayed(Boolean.parseBoolean(response.getHeader(IDEMPOTENCY_REPLAYED_HEADER)));
+        return message;
+    }
+
+    public BatchSendResponse sendBatch(List<BatchMessage> messages) {
+        if (messages == null || messages.isEmpty()) {
+            throw new IllegalArgumentException("messages cannot be null or empty");
+        }
+        Map<String, Object> payload = Collections.<String, Object>singletonMap("messages", messages);
+        String body = toJson(payload);
+        String url = properties.getApiBaseUrl() + SMS_V2_PATH + "/messages/batch";
+        return readV2(authorized(headers -> httpClient.postJson(url, body, headers, true)), BatchSendResponse.class);
+    }
+
+    public Message getMessage(String messageId) {
+        if (messageId == null || messageId.trim().isEmpty()) {
+            throw new IllegalArgumentException("messageId cannot be null or empty");
+        }
+        String url = properties.getApiBaseUrl() + SMS_V2_PATH + "/messages/" + encode(messageId.trim());
+        return readV2(authorized(headers -> httpClient.get(url, headers)), Message.class);
+    }
+
+    public MessagePage searchMessages(MessageSearch search) {
+        String query = search == null ? "" : search.toQueryString();
+        String url = properties.getApiBaseUrl() + SMS_V2_PATH + "/messages" + query;
+        return readV2(authorized(headers -> httpClient.get(url, headers)), MessagePage.class);
+    }
+
+    public Account getAccount() {
+        String url = properties.getApiBaseUrl() + SMS_V2_PATH + "/account";
+        return readV2(authorized(headers -> httpClient.get(url, headers)), Account.class);
+    }
+
+    // ──────────────────────────────────────────────────────────────
     // Internal helpers
     // ──────────────────────────────────────────────────────────────
+
+    private LogaHttpClient.HttpResponse authorized(Function<Map<String, String>, LogaHttpClient.HttpResponse> call) {
+        LogaHttpClient.HttpResponse response = call.apply(buildAuthHeaders());
+        if (response.getStatusCode() != 401) {
+            return response;
+        }
+        log.info("Received 401, refreshing token and retrying once");
+        tokenManager.invalidate();
+        return call.apply(buildAuthHeaders());
+    }
 
     private Map<String, String> buildAuthHeaders() {
         Map<String, String> headers = new HashMap<String, String>();
         headers.put("Authorization", "Bearer " + tokenManager.getAccessToken());
         headers.put("X-API-KEY", properties.getApiKey());
         return headers;
+    }
+
+    private static Map<String, String> withHeader(Map<String, String> headers, String name, String value) {
+        headers.put(name, value);
+        return headers;
+    }
+
+    private SendMessageRequest withDefaults(SendMessageRequest request) {
+        boolean missingSender = request.getSenderName() == null && properties.getDefaultSenderName() != null;
+        boolean missingCallback = request.getCallbackUrl() == null && properties.getCallbackUrl() != null;
+        if (!missingSender && !missingCallback) {
+            return request;
+        }
+        SendMessageRequest.Builder builder = request.toBuilder();
+        if (missingSender) {
+            builder.senderName(properties.getDefaultSenderName());
+        }
+        if (missingCallback) {
+            builder.callbackUrl(properties.getCallbackUrl());
+        }
+        return builder.build();
+    }
+
+    private <T> T readV2(LogaHttpClient.HttpResponse response, Class<T> type) {
+        if (!response.isSuccessful()) {
+            throw failure("Loga SMS API call failed", response);
+        }
+        try {
+            return objectMapper.readValue(response.getBody(), type);
+        } catch (Exception e) {
+            throw new LogaSmsException("Unreadable response from Loga SMS API: " + e.getMessage(), e);
+        }
+    }
+
+    private LogaSmsException failure(String context, LogaHttpClient.HttpResponse response) {
+        ApiProblem problem = problemOf(response.getBody());
+        if (problem != null) {
+            return new LogaSmsApiException(response.getStatusCode(), response.getBody(), problem, retryAfter(response));
+        }
+        return new LogaSmsException(context + " with HTTP " + response.getStatusCode() + ": " + response.getBody(),
+                response.getStatusCode(), response.getBody());
+    }
+
+    private ApiProblem problemOf(String body) {
+        if (body == null || body.isEmpty()) {
+            return null;
+        }
+        try {
+            JsonNode node = objectMapper.readTree(body);
+            return node != null && node.hasNonNull("code") && node.hasNonNull("status")
+                    ? objectMapper.treeToValue(node, ApiProblem.class)
+                    : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static Long retryAfter(LogaHttpClient.HttpResponse response) {
+        String value = response.getHeader("Retry-After");
+        if (value == null) {
+            return null;
+        }
+        try {
+            return Long.parseLong(value.trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    private String toJson(Object value) {
+        try {
+            return objectMapper.writeValueAsString(value);
+        } catch (Exception e) {
+            throw new LogaSmsException("Unable to serialize request: " + e.getMessage(), e);
+        }
+    }
+
+    private static String encode(String value) {
+        try {
+            return URLEncoder.encode(value, "UTF-8").replace("+", "%20");
+        } catch (UnsupportedEncodingException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     // ──────────────────────────────────────────────────────────────
@@ -392,8 +527,9 @@ public final class LogaSmsClient {
         private String apiBaseUrl;
         private String callbackUrl;
         private String defaultSenderName;
-        private int connectTimeoutMs = 10_000;
-        private int readTimeoutMs = 30_000;
+        private Integer connectTimeoutMs;
+        private Integer readTimeoutMs;
+        private Integer maxRetries;
 
         private Builder() {
         }
@@ -449,6 +585,15 @@ public final class LogaSmsClient {
         }
 
         /**
+         * Number of retries on transient errors (connection refused or timed out, HTTP 502/503/504).
+         * Default 2; 0 disables retries.
+         */
+        public Builder maxRetries(int maxRetries) {
+            this.maxRetries = maxRetries;
+            return this;
+        }
+
+        /**
          * Builds the client. Starts from classpath properties, then overlays
          * any values set on this builder.
          *
@@ -467,9 +612,12 @@ public final class LogaSmsClient {
             if (apiBaseUrl != null) props.setApiBaseUrl(apiBaseUrl);
             if (callbackUrl != null) props.setCallbackUrl(callbackUrl);
             if (defaultSenderName != null) props.setDefaultSenderName(defaultSenderName);
+            if (connectTimeoutMs != null) props.setConnectTimeoutMs(connectTimeoutMs);
+            if (readTimeoutMs != null) props.setReadTimeoutMs(readTimeoutMs);
+            if (maxRetries != null) props.setMaxRetries(maxRetries);
 
             props.validate();
-            return new LogaSmsClient(props, new LogaHttpClient(connectTimeoutMs, readTimeoutMs));
+            return new LogaSmsClient(props, LogaHttpClient.fromProperties(props));
         }
     }
 }

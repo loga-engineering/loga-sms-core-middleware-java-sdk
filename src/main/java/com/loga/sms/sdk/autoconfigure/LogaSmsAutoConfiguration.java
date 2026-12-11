@@ -23,7 +23,7 @@ public class LogaSmsAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    public LogaHttpClient logaHttpClient() {
-        return new LogaHttpClient();
+    public LogaHttpClient logaHttpClient(LogaSmsProperties properties) {
+        return LogaHttpClient.fromProperties(properties);
     }
 }
