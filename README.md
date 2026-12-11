@@ -259,6 +259,16 @@ public class SmsResource {
 }
 ```
 
+## Versioning and support
+
+| SDK line | API V1 | API V2 | Branch | Status |
+|---|---|---|---|---|
+| 2.x | Yes, unchanged | Yes | `main`, `2.x` | Active |
+| 1.x | Yes | No | `1.x` | Maintenance (bug and security fixes) |
+
+The SDK follows [Semantic Versioning](https://semver.org/). See [VERSIONING.md](VERSIONING.md) for the
+branch model, support periods, deprecation policy and release process.
+
 ## Examples
 
 A complete Spring Boot integration example is available under [`examples/spring-boot-app/`](examples/spring-boot-app/).
